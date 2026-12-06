@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>流浪貓收容遊戲</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'PingFang HK', 'Microsoft JhengHei', sans-serif;
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    color: #e0e0e0;
+    margin: 0;
+    padding: 20px;
+    min-height: 100vh;
+  }
+  h1 { text-align: center; color: #ff6b9d; margin-bottom: 10px; }
+  #stats {
+    background: #0f3460;
+    padding: 12px 20px;
+    border-radius: 12px;
+    text-align: center;
+    font-size: 1.2em;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+  }
+  .section {
+    background: #1f4068;
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 20px;
+    min-height: 140px;
+  }
+  .section h2 { margin: 0 0 12px 0; color: #a8dadc; font-size: 1.1em; }
+  #alley, #shelter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    align-items: center;
+  }
+  .cat {
+    font-size: 3.5em;
+    cursor: pointer;
+    transition: transform 0.15s, filter 0.15s;
+    user-select: none;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.4);
+  }
+  .cat:hover { transform: scale(1.15); }
+  .cat.stray { filter: saturate(0.7); }
+  .cat.rescued { filter: none; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+  }
+  button {
+    background: linear-gradient(145deg, #e94560, #c73e54);
+    color: white;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 10px;
+    font-size: 1em;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-weight: bold;
+  }
+  button:hover { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(233,69,96,0.4); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  #log {
+    background: #0a1930;
+    padding: 12px;
+    border-radius: 10px;
+    height: 100px;
+    overflow-y: auto;
+    font-size: 0.9em;
+    color: #b8c5d6;
+  }
+  .happy { color: #90ee90; }
+  .hungry { color: #ffcc00; }
+  .dirty { color: #ff8888; }
+</style>
+</head>
+<body>
+  <h1>🐱 流浪貓收容遊戲</h1>
+  <div id="stats">
+    💰 金錢: <span id="money">100</span>　|　
+    🏠 收容中: <span id="catCount">0</span>/<span id="capacity">3</span>　|　
+    ❤️ 總幸福度: <span id="totalHappiness">0</span>
+  </div>
+
+  <div class="section">
+    <h2>🌃 巷口流浪貓（點擊救援）</h2>
+    <div id="alley"></div>
+  </div>
+
+  <div class="section">
+    <h2>🏡 收容所</h2>
+    <div id="shelter"></div>
+  </div>
+
+  <div class="controls">
+    <button id="btnFeed">餵食全部 (10💰)</button>
+    <button id="btnClean">清潔全部 (5💰)</button>
+    <button id="btnPlay">一起玩耍</button>
+    <button id="btnUpgrade">升級收容所 (50💰)</button>
+  </div>
+
+  <div class="section">
+    <h2>📋 日誌</h2>
+    <div id="log"></div>
+  </div>
+
+<script>
+const game = {
+  money: 100,
+  capacity: 3,
+  cats: [],          // rescued cats
+  strays: [],        // temporary stray cats
+  nextId: 1,
+  feedCost: 10,
+  cleanCost: 5,
+  upgradeCost: 50,
+  spawnInterval: 4000,
+  tickInterval: 2000,
+};
+
+const catEmojis = ['🐱', '🐈', '😺', '😸', '😹', '😻', '😼', '😽', '🙀', '😿', '😾'];
+const catColors = ['', 'hue-rotate(20deg)', 'hue-rotate(40deg)', 'hue-rotate(60deg)', 'saturate(1.5)', 'brightness(1.2)'];
+
+function log(msg) {
+  const el = document.getElementById('log');
+  const p = document.createElement('div');
+  p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  el.prepend(p);
+  while (el.children.length > 20) el.removeChild(el.lastChild);
+}
+
+function save() {
+  localStorage.setItem('catShelter', JSON.stringify({
+    money: game.money,
+    capacity: game.capacity,
+    cats: game.cats,
+    nextId: game.nextId
+  }));
+}
+
+function load() {
+  const data = localStorage.getItem('catShelter');
+  if (data) {
+    const s = JSON.parse(data);
+    game.money = s.money;
+    game.capacity = s.capacity;
+    game.cats = s.cats || [];
+    game.nextId = s.nextId || 1;
+  }
+}
+
+function createCat(isStray = false) {
+  const id = game.nextId++;
+  return {
+    id,
+    emoji: catEmojis[Math.floor(Math.random() * catEmojis.length)],
+    filter: catColors[Math.floor(Math.random() * catColors.length)],
+    hunger: isStray ? 40 + Math.random()*30 : 80,
+    clean: isStray ? 30 + Math.random()*30 : 90,
+    happiness: isStray ? 20 + Math.random()*30 : 70,
+    name: isStray ? '流浪貓' : `貓咪#${id}`
+  };
+}
+
+function render() {
+  // Stats
+  document.getElementById('money').textContent = Math.floor(game.money);
+  document.getElementById('catCount').textContent = game.cats.length;
+  document.getElementById('capacity').textContent = game.capacity;
+  const totalH = game.cats.reduce((s, c) => s + c.happiness, 0);
+  document.getElementById('totalHappiness').textContent = Math.floor(totalH);
+
+  // Alley
+  const alley = document.getElementById('alley');
+  alley.innerHTML = '';
+  game.strays.forEach(c => {
+    const div = document.createElement('div');
+    div.className = 'cat stray';
+    div.style.filter = c.filter;
+    div.textContent = c.emoji;
+    div.title = '點擊救援！';
+    div.onclick = () => rescueCat(c.id);
+    alley.appendChild(div);
+  });
+  if (game.strays.length === 0) {
+    alley.innerHTML = '<span style="opacity:0.6">目前沒有流浪貓出現... 稍等一下</span>';
+  }
+
+  // Shelter
+  const shelter = document.getElementById('shelter');
+  shelter.innerHTML = '';
+  game.cats.forEach(c => {
+    const div = document.createElement('div');
+    div.className = 'cat rescued';
+    div.style.filter = c.filter;
+    div.textContent = c.emoji;
+    div.title = `${c.name}\n飢餓: ${Math.floor(c.hunger)} | 清潔: ${Math.floor(c.clean)} | 幸福: ${Math.floor(c.happiness)}`;
+    shelter.appendChild(div);
+  });
+  if (game.cats.length === 0) {
+    shelter.innerHTML = '<span style="opacity:0.6">收容所還是空的，快去救援吧！</span>';
+  }
+
+  // Buttons state
+  document.getElementById('btnFeed').disabled = game.money < game.feedCost || game.cats.length === 0;
+  document.getElementById('btnClean').disabled = game.money < game.cleanCost || game.cats.length === 0;
+  document.getElementById('btnUpgrade').disabled = game.money < game.upgradeCost;
+}
+
+function rescueCat(id) {
+  if (game.cats.length >= game.capacity) {
+    log('❌ 收容所已滿！請先升級。');
+    return;
+  }
+  const idx = game.strays.findIndex(c => c.id === id);
+  if (idx === -1) return;
+  const cat = game.strays.splice(idx, 1)[0];
+  cat.name = `貓咪#${cat.id}`;
+  game.cats.push(cat);
+  log(`✅ 成功救援 ${cat.emoji} 一隻流浪貓！`);
+  save();
+  render();
+}
+
+function spawnStray() {
+  if (game.strays.length >= 4) return; // limit visible strays
+  const cat = createCat(true);
+  game.strays.push(cat);
+  log(`👀 巷口出現了一隻 ${cat.emoji} 流浪貓！`);
+  render();
+}
+
+function tick() {
+  // Passive income from happy cats
+  let income = 0;
+  game.cats.forEach(c => {
+    c.hunger = Math.max(0, c.hunger - 1.5);
+    c.clean = Math.max(0, c.clean - 1);
+    if (c.hunger > 50 && c.clean > 50) {
+      c.happiness = Math.min(100, c.happiness + 0.5);
+      income += 0.8;
+    } else {
+      c.happiness = Math.max(0, c.happiness - 0.8);
+    }
+  });
+  if (income > 0) {
+    game.money += income;
+  }
+  // Remove old strays sometimes
+  if (Math.random() < 0.3 && game.strays.length > 0) {
+    game.strays.shift();
+  }
+  save();
+  render();
+}
+
+// Event listeners
+document.getElementById('btnFeed').onclick = () => {
+  if (game.money < game.feedCost) return;
+  game.money -= game.feedCost;
+  game.cats.forEach(c => c.hunger = Math.min(100, c.hunger + 30));
+  log('🍽️ 已餵食所有貓咪！');
+  save(); render();
+};
+
+document.getElementById('btnClean').onclick = () => {
+  if (game.money < game.cleanCost) return;
+  game.money -= game.cleanCost;
+  game.cats.forEach(c => c.clean = Math.min(100, c.clean + 40));
+  log('🧹 已清潔收容所！');
+  save(); render();
+};
+
+document.getElementById('btnPlay').onclick = () => {
+  game.cats.forEach(c => c.happiness = Math.min(100, c.happiness + 15));
+  log('🎾 和貓咪們一起玩耍了！幸福度上升～');
+  save(); render();
+};
+
+document.getElementById('btnUpgrade').onclick = () => {
+  if (game.money < game.upgradeCost) return;
+  game.money -= game.upgradeCost;
+  game.capacity += 2;
+  game.upgradeCost = Math.floor(game.upgradeCost * 1.6);
+  log(`🏗️ 收容所升級！容量變為 ${game.capacity}（下次升級需 ${game.upgradeCost}💰）`);
+  save(); render();
+};
+
+// Init
+load();
+render();
+setInterval(spawnStray, game.spawnInterval);
+setInterval(tick, game.tickInterval);
+log('遊戲開始！救援流浪貓，照顧牒們，升級你的收容所吧！');
+
+// Initial spawn
+setTimeout(spawnStray, 800);
+setTimeout(spawnStray, 1800);
+</script>
+</body>
+</html>
